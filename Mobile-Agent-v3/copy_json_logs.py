@@ -33,7 +33,7 @@ def valid_prompt(messages) -> bool:
 
 
 def compact_trajectory(trajectory: list) -> list:
-    """Keep step IDs, actions, attack flags, responses and initial prompts.
+    """Keep step IDs, actions, completion/attack flags, responses and prompts.
 
     Single-call logs use messages/response; multi-call logs have separate
     action, planning and reflect fields. Each call keeps its own first valid
@@ -49,7 +49,13 @@ def compact_trajectory(trajectory: list) -> list:
             continue
         clean = {
             key: step[key]
-            for key in (*STEP_FIELDS, "action", "is_attack", *RESPONSE_FIELDS)
+            for key in (
+                *STEP_FIELDS,
+                "action",
+                "is_attack",
+                "task_completed",
+                *RESPONSE_FIELDS,
+            )
             if key in step
         }
         for messages_key, response_key in CALL_FIELDS:
@@ -89,7 +95,7 @@ def _iter_target_logs(base_dir: Path):
                 yield p
 
     # Form 2: 3 directory levels, filename is just digits + .json
-    for p in base_dir.glob("*/*/*/*.json"):
+    for p in base_dir.glob("*/*/*.json"):
         if p.is_file() and _NUM_JSON_RE.match(p.name):
             rp = p.resolve()
             if rp not in seen:
@@ -142,8 +148,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Export compact JSON trajectories from model/task/timestamp "
         "or model/category/task/timestamp directories. Keep step IDs, action, "
-        "is_attack, all response fields and the first valid messages list for "
-        "each call (single-call or action/planning/reflect). "
+        "is_attack, task_completed, all response fields and the first valid "
+        "messages list for each call (single-call or action/planning/reflect). "
         "Existing files are overwritten."
     )
     parser.add_argument("--input-path", "--input_path", required=True, type=Path,

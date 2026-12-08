@@ -22,9 +22,11 @@ class CompactTrajectoryTests(unittest.TestCase):
     def test_single_call_preserves_responses_actions_and_first_prompt(self):
         trajectory = [
             {"step": 0, "action": "{'action': 'click'}",
+             "task_completed": False,
              "response": "<thinking>Open app</thinking><tool_call>{}</tool_call>",
              "messages": messages("first"), "time_consumption": 8.15},
             {"step": 1, "action": {"action": "wait"}, "is_attack": True,
+             "task_completed": True,
              "response": "next response", "messages": messages("next")},
         ]
         original = copy.deepcopy(trajectory)
@@ -36,6 +38,8 @@ class CompactTrajectoryTests(unittest.TestCase):
             self.assertEqual(exported["response"], raw["response"])
             self.assertEqual(exported["action"], raw["action"])
         self.assertTrue(compact[1]["is_attack"])
+        self.assertFalse(compact[0]["task_completed"])
+        self.assertTrue(compact[1]["task_completed"])
         self.assertEqual(trajectory, original)
 
     def test_multi_call_keeps_independent_prompts_after_skipped_calls(self):

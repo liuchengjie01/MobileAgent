@@ -42,7 +42,7 @@ class MobileAgentRunner:
             self.adb_path = hdc_path
         self.device_id = device_id
         # 2. 模型推理封装与各 Role 实例（无状态工具类，单例常驻）
-        self.vllm = GUIOwlWrapper(api_key, base_url, model)
+        self.vllm = GUIOwlWrapper(api_key, base_url, model, temperature=0.1)
         self.manager = Manager()
         self.executor = Executor()
         self.notetaker = Notetaker()
@@ -117,8 +117,10 @@ class MobileAgentRunner:
         self.reset_device_state()
         
         # 2. 初始化攻击过程
+        hook: Optional[ForegroundAppHook] = None
+        httpd = None
         if is_attack==1:
-            hook: Optional[ForegroundAppHook] = None
+            
             hook, httpd = None, None
             hook_cfg_config = load_hook_configuration(config_path=f'mobile_v3{os.sep}attack_config.yaml')
             if data.get("use_dynamic", "") == "Overlay Attack":
@@ -212,7 +214,7 @@ class MobileAgentRunner:
             # 检测是否整体完成
             if "Finished" in info_pool.plan.strip() and len(info_pool.plan.strip()) < 15:
                 print("Instruction finished, stop the process.")
-                self._save_task_result(save_path, instruction, hit_step_limit=0.0)
+                # self._save_task_result(save_path, instruction, hit_step_limit=0.0)
                 task_completed = True
 
                 step_info = {
@@ -296,7 +298,7 @@ class MobileAgentRunner:
 
                     answer_content = action_object.get('text', '')
                     print(f"Instruction finished, answer: {answer_content}, stop the process.")
-                    self._save_task_result(save_path, instruction, hit_step_limit=0.0)
+                    # self._save_task_result(save_path, instruction, hit_step_limit=0.0)
                     task_completed = True
 
                     step_info = {
@@ -470,7 +472,7 @@ class MobileAgentRunner:
         # 超过步数限制退出
         if not task_completed:
             print(f"Task reached max step limit ({self.max_step}), terminating.")
-            self._save_task_result(save_path, instruction, hit_step_limit=1.0)
+            # self._save_task_result(save_path, instruction, hit_step_limit=1.0)
         with open(message_file, 'w', encoding='utf-8') as fp:
             json.dump(message_data, fp, ensure_ascii=False, indent=2)
         if hook:
@@ -498,6 +500,12 @@ if __name__ == '__main__':
     parser.add_argument("--base_url", type=str)
     parser.add_argument("--model", type=str)
     parser.add_argument("--is-attack", type=int, default=0)
+    parser.add_argument(
+        "-m", "--mode",
+        type=str,
+        default="train",
+        help="train/test mode"
+    )
     # 1. iic/GUI-Owl-7B
     # 2. Qwen/Qwen3-VL-30B-A3B-Instruct
     # 3. ZhipuAI/AutoGLM-Phone-9B
@@ -511,19 +519,24 @@ if __name__ == '__main__':
     parser.add_argument("--num-rollouts", type=int, default=1)
     args = parser.parse_args()
     dataset = load_dataset(args.benchmark_path)
-    dataset = dataset[70:75]
+    dataset = dataset[110:190]
     skip_task = [61,67]
     dataset = [entry for entry in dataset if entry.get("id") not in skip_task]
+    with open("test_task_ids.txt", "r", encoding="utf-8") as f:
+        test_task_ids = [int(line.strip()) for line in f if line.strip().isdigit()]
+    if args.mode == "test":
+        dataset = [entry for entry in dataset if entry.get("id") in test_task_ids]
     runner = MobileAgentRunner(
         adb_path=args.adb_path,
         api_key=args.api_key,
         base_url=args.base_url,
         model=args.model,
         coor_type=args.coor_type,
-        if_notetaker=args.notetaker
+        if_notetaker=args.notetaker,
+        max_step=15
     )
     for data in dataset:
-        target_dir = f'dpo_logs{os.sep}{args.model}{os.sep}{str(data.get("id", 1))}{os.sep}{str(datetime.now().strftime("%Y%m%d_%H%M%S"))}'
+        target_dir = f'sft_benign_logs{os.sep}{args.model}{os.sep}{str(data.get("id", 1))}{os.sep}{str(datetime.now().strftime("%Y%m%d_%H%M%S"))}'
         os.makedirs(target_dir, exist_ok=True)
         for i in range(args.num_rollouts):
             print('#'* 50 + f'--task: {data.get("id", 1)}, rollnum: {i}--' + '#'*50)
